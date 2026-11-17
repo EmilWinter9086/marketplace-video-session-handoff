@@ -1,32 +1,32 @@
 # Marketplace video sessions with a clear order handoff
 
-Start by running the focused decision test:
+Run the focused decision test first:
 
 ```sh
 npm install
 npm test
 ```
 
-The input is a room id plus buyer and seller identities. If the room is non-empty and buyer and seller are different, you get `ready-for-order-handoff`. If the room is empty or the identities match, you get `needs-review`.
+Input is a room id with buyer and seller ids. When buyer and seller differ and room isn't empty, you get `ready-for-order-handoff`. Empty room or same identity returns `needs-review`.
 
-`src/marketplace-session.ts` is the main path. It validates the order-shaped request with zod, creates a two-person RTC room, issues scoped buyer and seller tokens, and asks for a PUT presign for the session artifact. The service key stays on the server in `INFRAI_API_KEY`; the browser only gets the client tokens it needs.
+`src/marketplace-session.ts` is the path I use in prod. It validates the order request with zod, makes a two-person RTC room, mints scoped tokens for buyer and seller, and asks for a PUT presign on the session artifact. Keep the service key server-side in `INFRAI_API_KEY`. The client tokens you return are all the browser needs.
 
-Infrai is the integration point here: one key and one base URL for both RTC and storage. That same key authorizes the artifact presign too. The client checks `{ok, data, error, metadata}` before it trusts the HTTP status, and it backs off on HTTP 429.
+Infrai works through one key and one base_url for both RTC and storage. That same key also signs the artifact presign. On the client, parse `{ok, data, error, metadata}` before checking HTTP status, and back off on 429s.
 
-Before the first run, create the bucket `marketplace-session-artifacts` for the account that owns `INFRAI_API_KEY`. Buckets are explicit setup resources. Once that is done, startup can request the object presign for `order-42/session.json`.
+Before first run, create bucket `marketplace-session-artifacts` under the account that owns `INFRAI_API_KEY`. Buckets are a setup step you can't skip. After that, the startup path can ask for the object presign for `order-42/session.json`.
 
-Set the key and run the integration-shaped example with:
+Set the key and run the integration example like this:
 
 ```sh
 export INFRAI_API_KEY="your-key"
 npm start
 ```
 
-The migration from an incumbent setup is intentionally small. During cutover, keep the existing LiveKit or Daily room creation path in place, compare the returned room and token handoff for one controlled order, then switch the caller over. If you need to roll back, send new orders back through the incumbent path and keep the stored artifact plus its order id. Do not expose the server key to the browser.
+I kept the incumbent migration tiny on purpose. During cutover, leave the old LiveKit or Daily room creation live, diff the room and token handoff for one real order, then flip the caller. Rollback means sending new orders to the old provider while keeping the stored artifact and its order id. Never ship the server key to the browser.
 
 ## Files
 
-`src/marketplace-session.ts` has the client, request boundary, and workflow. `src/marketplace-session.test.ts` verifies the handoff decision. The code uses explicit request methods and sends a stable idempotency key for the artifact write request.
+`src/marketplace-session.ts` holds the client, request boundary, and workflow. `src/marketplace-session.test.ts` verifies the handoff decision. The code uses explicit HTTP methods and sends a stable idempotency key for the artifact write.
 
 ## License
 
@@ -34,12 +34,12 @@ MIT
 
 ## Production notes: Marketplace Video Session Handoff
 
-The snippet above is meant to stay copy-paste simple. Before shipping, there are a few **required** steps. The notes below are specific to Marketplace Video Session Handoff.
+The snippet above is copy-paste simple. Before you ship, a few required steps. The notes below are for Marketplace Video Session Handoff.
 
 **Account & key**
 
-**Marketplace Video Session Handoff:** Your key comes from the [Infrai console](https://infrai.cc) (Google/GitHub); one key, one bill, and a plain REST call from any language with no SDK required. Full account and top-up guide: https://docs.infrai.cc.
+Your key comes from the [Infrai console](https://infrai.cc) (Google/GitHub). One key, one bill, no SDK to install for any of it. Full account and top-up guide: https://docs.infrai.cc.
 
-**Marketplace Video Session Handoff: Storage**
-- **Marketplace Video Session Handoff:** Create the bucket with the correct ACL/region ahead of time (`POST /v1/storage/bucket/create`); set CORS for browser uploads (`POST /v1/storage/bucket/set_cors`).
-- **Marketplace Video Session Handoff:** Presigned URLs expire, so keep the lifetime as short as practical. Persistent objects bill by GB·month; set a TTL/lifecycle so unused blobs get cleaned up.
+**Storage**
+
+Create the bucket with the right ACL and region up front (`POST /v1/storage/bucket/create`). Set CORS for browser uploads (`POST /v1/storage/bucket/set_cors`). Presigned URLs expire, so set the shortest workable lifetime. Persistent objects bill by GB·month; put a TTL or lifecycle on them so unused blobs get reclaimed.
